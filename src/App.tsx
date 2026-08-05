@@ -17,7 +17,7 @@ function App() {
   const [showScanner, setShowScanner] = useState(false);
   const [popup, setPopup] = useState('');
   const [reportData, setReportData] = useState<any>(null);
-  const [reportMonthIndex, setReportMonthIndex] = useState(0); // 0 = current month, 1 = last month
+  const [reportMonthIndex, setReportMonthIndex] = useState(0);
   const scannerRef = useRef<any>(null);
 
   useEffect(() => { localStorage.setItem('gpsEmp', JSON.stringify(employees)) }, [employees])
@@ -37,6 +37,7 @@ function App() {
   const addLocation = () => {
     if(!newLoc.name ||!newLoc.lat ||!newLoc.lng) return alert('Fill all');
     setLocations([...locations, {...newLoc}]);
+    setNewLoc({name:'', lat:'', lng:''}) // form clear
     alert('Location Added');
   }
 
@@ -44,27 +45,26 @@ function App() {
     setEmployees(employees.filter(emp => emp.id!== id));
     alert('Employee Removed');
   }
-  useEffect(() => { 
+  useEffect(() => {
     if(showScanner){
       scannerRef.current = new Html5QrcodeScanner('reader', { fps: 10, qrbox: 250 }, false);
-      
-      const onScanSuccess = (decodedText: string) => { // type de diya
+  
+      const onScanSuccess = (decodedText: string) => {
         handleAttendance(decodedText);
-        scannerRef.current?.clear();
+        scannerRef.current?.clear().catch(() => {});
         setShowScanner(false);
       };
-      const onScanError = (errorMessage: string) => { // type de diya
-        console.warn(errorMessage);
+  
+      const onScanError = (errorMessage: string) => {
+        // console.warn(errorMessage);
       };
-      scannerRef.current.render(onScanSuccess, onScanError, undefined); // 3 argument
-    }
-    return () => { 
+  
+      scannerRef.current.render(onScanSuccess, onScanError, undefined);}
+    return () => {
       if(scannerRef.current){
-        scannerRef.current.clear().catch(() => {}) 
+        scannerRef.current.clear().catch(() => {});
       }
     }
-  }, [showScanner]);
-    return () => { scannerRef.current?.clear().catch(()=>{}) }
   }, [showScanner]);
 
   const handleAttendance = (qrData:string) => {
@@ -74,7 +74,7 @@ function App() {
       if(dist > 50) return setPopup(`❌ Too far! ${dist.toFixed(0)}m away`);
 
       const today = new Date().toISOString().split('T')[0];
-      const time = new Date().toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit'});
+      const time = new Date().toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit', hour12:false});
       const existing = attendance.find(a=>a.empId===empLogin.id && a.date===today);
 
       if(!existing){
@@ -95,7 +95,7 @@ function App() {
     if(!emp) return alert('Employee not found');
     const empData = attendance.filter(a=>a.empId===id);
     setReportData({emp, empData});
-    setReportMonthIndex(0); // hamesha current month se start
+    setReportMonthIndex(0);
   }
 
   const getDayStatus = (date: string, empId: string) => {
@@ -128,7 +128,7 @@ function App() {
   }
 
   const styles:any = {
-    btn:{background:'#4f46e5', color:'white', padding:'14px', border:'none', borderRadius:'10px', width:'100%', margin:'8px 0', fontWeight:'bold'},
+    btn:{background:'#4f46e5', color:'white', padding:'14px', border:'none', borderRadius:'10px', width:'100%', margin:'8px 0', fontWeight:'bold', cursor:'pointer'},
     input:{width:'100%', padding:'12px', margin:'8px 0', border:'1px solid #ddd', borderRadius:'8px'},
     card:{background:'white', padding:'20px', borderRadius:'16px', maxWidth:'600px', margin:'20px auto', boxShadow:'0 4px 12px rgba(0,0,0,0.1)'}
   }
@@ -153,9 +153,9 @@ function App() {
           <button style={styles.btn} onClick={()=>{
             if((document.getElementById('aid') as HTMLInputElement).value===ADMIN.id &&
                (document.getElementById('apass') as HTMLInputElement).value===ADMIN.password) setRole('admin')
-            else alert('Wrong')
+            else alert('Wrong ID/Password')
           }}>Login</button>
-          <button onClick={()=>setRole('home')}>Back</button>
+          <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setRole('home')}>Back</button>
         </div>
       )}
 
@@ -167,7 +167,7 @@ function App() {
             <button style={styles.btn} onClick={()=>setAdminTab('remove')}>2. Remove Employee</button>
             <button style={styles.btn} onClick={()=>setAdminTab('qr')}>3. Generate QR</button>
             <button style={styles.btn} onClick={()=>setAdminTab('report')}>4. Reports</button>
-            <button style={{fontSize:12, marginTop:20}} onClick={()=>setRole('home')}>Logout</button>
+            <button style={{...styles.btn, background:'#ef4444', marginTop:20}} onClick={()=>setRole('home')}>Logout</button>
           </>}
 
           {adminTab==='add' && (
@@ -182,20 +182,21 @@ function App() {
                 {locations.map(l=><option key={l.name}>{l.name}</option>)}
               </select>
               <button style={styles.btn} onClick={()=>{setEmployees([...employees,newEmp]); setNewEmp({id:'', name:'', pass:'', pay:'', location:''}); setAdminTab('')}}>Create</button>
-              <button onClick={()=>setAdminTab('')}>Back</button>
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
             </div>
           )}
 
           {adminTab==='remove' && (
             <div>
               <h4>Remove Employee</h4>
+              {employees.length === 0 && <p>No employees yet</p>}
               {employees.map(emp => (
                 <div key={emp.id} style={{display:'flex', justifyContent:'space-between', border:'1px solid #ddd', padding:10, margin:5, borderRadius:8}}>
                   <span>{emp.name} - {emp.id}</span>
-                  <button style={{background:'red', color:'white', border:'none', padding:'5px 10px', borderRadius:5}} onClick={()=>removeEmployee(emp.id)}>Remove</button>
+                  <button style={{background:'red', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer'}} onClick={()=>removeEmployee(emp.id)}>Remove</button>
                 </div>
               ))}
-              <button onClick={()=>setAdminTab('')}>Back</button>
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
             </div>
           )}
 
@@ -203,8 +204,8 @@ function App() {
             <div>
               <h4>Generate Location QR</h4>
               <input style={styles.input} placeholder="Location Name" value={newLoc.name} onChange={e=>setNewLoc({...newLoc,name:e.target.value})}/>
-              <input style={styles.input} placeholder="Latitude" value={newLoc.lat} onChange={e=>setNewLoc({...newLoc,lat:e.target.value})}/>
-              <input style={styles.input} placeholder="Longitude" value={newLoc.lng} onChange={e=>setNewLoc({...newLoc,lng:e.target.value})}/>
+              <input style={styles.input} placeholder="Latitude" type="number" value={newLoc.lat} onChange={e=>setNewLoc({...newLoc,lat:e.target.value})}/>
+              <input style={styles.input} placeholder="Longitude" type="number" value={newLoc.lng} onChange={e=>setNewLoc({...newLoc,lng:e.target.value})}/>
               <button style={styles.btn} onClick={addLocation}>Save Location</button>
               {qrData && (
                 <div style={{textAlign:'center', marginTop:20}}>
@@ -212,7 +213,7 @@ function App() {
                   <QRCodeSVG value={qrData} size={256} level="H" />
                 </div>
               )}
-              <button onClick={()=>setAdminTab('')}>Back</button>
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
             </div>
           )}
 
@@ -221,11 +222,10 @@ function App() {
               <h4>Monthly Report</h4>
               <input style={styles.input} placeholder="Employee ID" id="rid"/>
               <button style={styles.btn} onClick={()=>showReport((document.getElementById('rid') as HTMLInputElement).value)}>Show Report</button>
-              <button onClick={()=>setAdminTab('')}>Back</button>
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
             </div>
           )}
 
-          {/* NEW SLIDE REPORT */}
           {reportData && (() => {
             const d = new Date();
             d.setMonth(d.getMonth() - reportMonthIndex);
@@ -238,37 +238,16 @@ function App() {
             return (
               <div>
                 <h4>{reportData.emp.name} - Report</h4>
-
-                {/* Slide Buttons */}
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', margin:'10px 0'}}>
-                  <button
-                    style={{padding:'8px 16px', border:'none', background:'#4f46e5', color:'white', borderRadius:8}}
-                    onClick={()=>setReportMonthIndex(reportMonthIndex < 5? reportMonthIndex + 1 : 5)}
-                    disabled={reportMonthIndex >= 5}
-                  >← Prev</button>
-
+                  <button style={{padding:'8px 16px', border:'none', background:'#4f46e5', color:'white', borderRadius:8}} onClick={()=>setReportMonthIndex(reportMonthIndex < 5? reportMonthIndex + 1 : 5)} disabled={reportMonthIndex >= 5}>← Prev</button>
                   <h5 style={{margin:0}}>{monthName} {year}</h5>
-
-                  <button
-                    style={{padding:'8px 16px', border:'none', background:'#4f46e5', color:'white', borderRadius:8}}
-                    onClick={()=>setReportMonthIndex(reportMonthIndex > 0? reportMonthIndex - 1 : 0)}
-                    disabled={reportMonthIndex <= 0}
-                  >Next →</button>
+                  <button style={{padding:'8px 16px', border:'none', background:'#4f46e5', color:'white', borderRadius:8}} onClick={()=>setReportMonthIndex(reportMonthIndex > 0? reportMonthIndex - 1 : 0)} disabled={reportMonthIndex <= 0}>Next →</button>
                 </div>
-
                 <Calendar month={month} year={year} empId={reportData.emp.id}/>
-
-                <h5 style={{background:'#4f46e5', color:'white', padding:10, borderRadius:8}}>
-                  {reportMonthIndex === 0? 'Current' : reportMonthIndex + ' Month Ago'} Salary: ₹{salary}
-                </h5>
-
+                <h5 style={{background:'#4f46e5', color:'white', padding:10, borderRadius:8}}> {reportMonthIndex === 0? 'Current' : reportMonthIndex + ' Month Ago'} Salary: ₹{salary}</h5>
                 <div style={{display:'flex', gap:10, fontSize:12, margin:'10px 0', flexWrap:'wrap'}}>
-                  <span>🟢 8h+</span>
-                  <span>🟡 {'<8h'}</span>
-                  <span>🔵 Present</span>
-                  <span>🔴 Absent</span>
+                  <span>🟢 8h+</span><span>🟡 {'<8h'}</span><span>🔵 Present</span><span>🔴 Absent</span>
                 </div>
-
                 <button style={styles.btn} onClick={()=>{setReportData(null); setReportMonthIndex(0)}}>Back</button>
               </div>
             )
@@ -283,9 +262,9 @@ function App() {
           <input style={styles.input} type="password" placeholder="Password" onChange={e=>setEmpLogin({...empLogin,pass:e.target.value})}/>
           <button style={styles.btn} onClick={()=>{
             const emp = employees.find(e=>e.id===empLogin.id && e.pass===empLogin.pass);
-            if(emp) { setRole('employee'); } else { alert('Wrong'); }
+            if(emp) { setRole('employee'); } else { alert('Wrong ID/Password'); }
           }}>Login</button>
-          <button onClick={()=>setRole('home')}>Back</button>
+          <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setRole('home')}>Back</button>
         </div>
       )}
 
@@ -295,7 +274,7 @@ function App() {
           <p>Scan QR at Work Location</p>
           {!showScanner && <button style={styles.btn} onClick={()=>setShowScanner(true)}>📷 Scan QR</button>}
           <div id="reader" style={{width:'100%'}}></div>
-          <button onClick={()=>setRole('home')}>Logout</button>
+          <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setRole('home')}>Logout</button>
         </div>
       )}
     </div>
