@@ -55,7 +55,7 @@ function App() {
         setShowScanner(false);
       };
   
-      const onScanError = (errorMessage: string) => {
+      const onScanError = (_errorMessage: string) => {
         // console.warn(errorMessage);
       };
   
