@@ -20,7 +20,8 @@ function App() {
   const [popup, setPopup] = useState('');
   const [reportData, setReportData] = useState<any>(null);
   const [reportMonthIndex, setReportMonthIndex] = useState(0);
-  const [selectedQR, setSelectedQR] = useState<any>(null); // QR show karne ke liye
+  const [selectedQR, setSelectedQR] = useState<any>(null);
+  const [dayPopup, setDayPopup] = useState<any>(null); // NAYA: Date click popup
   const scannerRef = useRef<any>(null);
 
   // FIREBASE SE DATA LOAD
@@ -49,7 +50,6 @@ function App() {
 
   const qrData = selectedQR? `${selectedQR.name}|${selectedQR.lat}|${selectedQR.lng}` : '';
 
-  // ADD LOCATION - FIREBASE
   const addLocation = async () => {
     if(!newLoc.name ||!newLoc.lat ||!newLoc.lng) return alert('Fill all');
     await addDoc(collection(db, "locations"), {...newLoc, timestamp: new Date()});
@@ -58,7 +58,6 @@ function App() {
     loadAllData();
   }
 
-  // REMOVE EMPLOYEE - FIREBASE
   const removeEmployee = async (id: string) => {
     if(confirm("Pakka delete karna hai?")) {
       await deleteDoc(doc(db, "employees", id));
@@ -67,7 +66,6 @@ function App() {
     }
   }
 
-  // REMOVE LOCATION - FIREBASE
   const removeLocation = async (id: string) => {
     if(confirm("Pakka delete karna hai?")) {
       await deleteDoc(doc(db, "locations", id));
@@ -76,9 +74,18 @@ function App() {
     }
   }
 
+  // CHANGE 1: SCANNER ME REAR CAMERA FOR MOBILE
   useEffect(() => {
     if(showScanner){
-      scannerRef.current = new Html5QrcodeScanner('reader', { fps: 10, qrbox: 250 }, false);
+      // Mobile hai to environment/rear camera, PC hai to user/front
+      const isMobile = /iPhone|iPad|Android/i.test(navigator.userAgent);
+      const config = {
+        fps: 10,
+        qrbox: 250,
+        facingMode: isMobile? "environment" : "user" // Yahi line nayi hai
+      };
+
+      scannerRef.current = new Html5QrcodeScanner('reader', config, false);
       const onScanSuccess = (decodedText: string) => {
         handleAttendance(decodedText);
         scannerRef.current?.clear().catch(() => {});
@@ -91,7 +98,6 @@ function App() {
     }
   }, [showScanner]);
 
-  // ATTENDANCE SAVE - FIREBASE
   const handleAttendance = (qrData:string) => {
     const [locName, lat, lng] = qrData.split('|');
     navigator.geolocation.getCurrentPosition(async (pos) => {
@@ -127,15 +133,16 @@ function App() {
 
   const getDayStatus = (date: string, empId: string) => {
     const record = attendance.find(a=>a.empId===empId && a.date===date);
-    if(!record) return {color:'red', text:'A'};
-    if(!record.out) return {color:'blue', text:'P'};
+    if(!record) return {color:'red', text:'A', data:null};
+    if(!record.out) return {color:'blue', text:'P', data:record};
     const inTime = new Date(`2000-01-01T${record.in}`);
     const outTime = new Date(`2000-01-01T${record.out}`);
     const hours = (outTime.getTime() - inTime.getTime()) / 1000 / 60 / 60;
-    if(hours >= 8) return {color:'green', text:hours.toFixed(1)+'h'};
-    return {color:'yellow', text:hours.toFixed(1)+'h'};
+    if(hours >= 8) return {color:'green', text:hours.toFixed(1)+'h', data:record};
+    return {color:'yellow', text:hours.toFixed(1)+'h', data:record};
   }
 
+  // CHANGE 2: CALENDAR ME CLICK KARNE PAR POPUP
   const Calendar = ({month, year, empId}:{month:number, year:number, empId:string}) => {
     const daysInMonth = new Date(year, month+1, 0).getDate();
     const firstDay = new Date(year, month, 1).getDay();
@@ -144,7 +151,15 @@ function App() {
     for(let d=1; d<=daysInMonth; d++){
       const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
       const status = getDayStatus(dateStr, empId);
-      days.push(<div key={d} style={{background:status.color, color:'white', padding:5, borderRadius:5, textAlign:'center', fontSize:12}}>{d}<br/>{status.text}</div>);
+      days.push(
+        <div
+          key={d}
+          onClick={() => status.data && setDayPopup({date: dateStr,...status.data})} // CLICK PAR POPUP
+          style={{background:status.color, color:'white', padding:5, borderRadius:5, textAlign:'center', fontSize:12, cursor: status.data? 'pointer' : 'default'}}
+        >
+          {d}<br/>{status.text}
+        </div>
+      );
     }
     return (
       <div style={{display:'grid', gridTemplateColumns:'repeat(7,1fr)', gap:5, margin:'10px 0'}}>
@@ -163,6 +178,19 @@ function App() {
   return (
     <div style={{background:'#f8fafc', minHeight:'100vh', padding:'20px'}}>
       {popup && <div style={{position:'fixed', top:20, left:'50%', transform:'translateX(-50%)', background:'#333', color:'white', padding:'12px 20px', borderRadius:10, zIndex:999}}>{popup}</div>}
+
+      {/* NAYA: DATE CLICK POPUP */}
+      {dayPopup && (
+        <div style={{position:'fixed', top:0, left:0, right:0, bottom:0, background:'rgba(0,0,0,0.5)', display:'flex', justifyContent:'center', alignItems:'center', zIndex:1000}} onClick={()=>setDayPopup(null)}>
+          <div style={{background:'white', padding:20, borderRadius:16, minWidth:300}} onClick={(e)=>e.stopPropagation()}>
+            <h4>Date: {dayPopup.date}</h4>
+            <p><b>Location:</b> {dayPopup.location}</p>
+            <p><b>IN Time:</b> {dayPopup.in || '--'}</p>
+            <p><b>OUT Time:</b> {dayPopup.out || '--'}</p>
+            <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setDayPopup(null)}>Close</button>
+          </div>
+        </div>
+      )}
 
       {role==='home' && (
         <div style={styles.card}>
@@ -191,7 +219,7 @@ function App() {
           <h3>Admin Dashboard</h3>
           {!adminTab && <>
             <button style={styles.btn} onClick={()=>setAdminTab('add')}>Add Employee</button>
-            <button style={styles.btn} onClick={()=>setAdminTab('remove')}>Remove</button> {/* NAME CHANGE KIYA */}
+            <button style={styles.btn} onClick={()=>setAdminTab('remove')}>Remove</button>
             <button style={styles.btn} onClick={()=>setAdminTab('qr')}>Generate QR</button>
             <button style={styles.btn} onClick={()=>setAdminTab('report')}>Reports</button>
             <button style={{...styles.btn, background:'#ef4444', marginTop:20}} onClick={()=>setRole('home')}>Logout</button>
@@ -213,7 +241,6 @@ function App() {
             </div>
           )}
 
-          {/* YAHAN CHANGE KIYA - 2 OPTION AAYENGE */}
           {adminTab==='remove' && (
             <div>
               <h4>Remove</h4>
@@ -223,7 +250,6 @@ function App() {
             </div>
           )}
 
-          {/* EMPLOYEE LIST WITH REMOVE */}
           {adminTab==='removeEmp' && (
             <div>
               <h4>Remove Employee</h4>
@@ -238,7 +264,6 @@ function App() {
             </div>
           )}
 
-          {/* LOCATION LIST WITH REMOVE + SHOW QR */}
           {adminTab==='removeLoc' && (
             <div>
               <h4>Remove Location</h4>
