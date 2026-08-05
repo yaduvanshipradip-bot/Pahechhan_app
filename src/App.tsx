@@ -44,16 +44,26 @@ function App() {
     setEmployees(employees.filter(emp => emp.id!== id));
     alert('Employee Removed');
   }
-
-  useEffect(() => {
+  useEffect(() => { 
     if(showScanner){
-      scannerRef.current = new Html5QrcodeScanner('reader', { fps: 10, qrbox: 250 });
-      scannerRef.current.render((text) => {
-        handleAttendance(text);
-        scannerRef.current.clear();
+      scannerRef.current = new Html5QrcodeScanner('reader', { fps: 10, qrbox: 250 }, false);
+      
+      const onScanSuccess = (decodedText: string) => { // type de diya
+        handleAttendance(decodedText);
+        scannerRef.current?.clear();
         setShowScanner(false);
-      }, ()=>{});
+      };
+      const onScanError = (errorMessage: string) => { // type de diya
+        console.warn(errorMessage);
+      };
+      scannerRef.current.render(onScanSuccess, onScanError, undefined); // 3 argument
     }
+    return () => { 
+      if(scannerRef.current){
+        scannerRef.current.clear().catch(() => {}) 
+      }
+    }
+  }, [showScanner]);
     return () => { scannerRef.current?.clear().catch(()=>{}) }
   }, [showScanner]);
 
