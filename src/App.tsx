@@ -1,15 +1,17 @@
 import { useState, useEffect, useRef } from 'react';
 import { QRCodeSVG } from "qrcode.react";
 import { Html5QrcodeScanner } from "html5-qrcode";
+import { db } from './firebase';
+import { collection, addDoc, getDocs, deleteDoc, doc, query, orderBy } from "firebase/firestore";
 
 const ADMIN = { id: 'Sandeep', password: 'Manager' };
 
 function App() {
   const [role, setRole] = useState('home');
   const [adminTab, setAdminTab] = useState('');
-  const [employees, setEmployees] = useState<any[]>(JSON.parse(localStorage.getItem('gpsEmp') || '[]'));
-  const [locations, setLocations] = useState<any[]>(JSON.parse(localStorage.getItem('gpsLoc') || '[]'));
-  const [attendance, setAttendance] = useState<any[]>(JSON.parse(localStorage.getItem('gpsAtt') || '[]'));
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [locations, setLocations] = useState<any[]>([]);
+  const [attendance, setAttendance] = useState<any[]>([]);
 
   const [newEmp, setNewEmp] = useState({id:'', name:'', pass:'', pay:'', location:''});
   const [newLoc, setNewLoc] = useState({name:'', lat:'', lng:''});
@@ -18,11 +20,24 @@ function App() {
   const [popup, setPopup] = useState('');
   const [reportData, setReportData] = useState<any>(null);
   const [reportMonthIndex, setReportMonthIndex] = useState(0);
+  const [selectedQR, setSelectedQR] = useState<any>(null); // QR show karne ke liye
   const scannerRef = useRef<any>(null);
 
-  useEffect(() => { localStorage.setItem('gpsEmp', JSON.stringify(employees)) }, [employees])
-  useEffect(() => { localStorage.setItem('gpsLoc', JSON.stringify(locations)) }, [locations])
-  useEffect(() => { localStorage.setItem('gpsAtt', JSON.stringify(attendance)) }, [attendance])
+  // FIREBASE SE DATA LOAD
+  useEffect(() => {
+    loadAllData();
+  }, []);
+
+  const loadAllData = async () => {
+    const empSnap = await getDocs(collection(db, "employees"));
+    setEmployees(empSnap.docs.map(d => ({id: d.id,...d.data()})));
+
+    const locSnap = await getDocs(collection(db, "locations"));
+    setLocations(locSnap.docs.map(d => ({id: d.id,...d.data()})));
+
+    const attSnap = await getDocs(query(collection(db, "attendance"), orderBy("timestamp", "desc")));
+    setAttendance(attSnap.docs.map(d => ({id: d.id,...d.data()})));
+  }
 
   const getDistance = (lat1:number, lon1:number, lat2:number, lon2:number) => {
     const R = 6371e3;
@@ -32,44 +47,54 @@ function App() {
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
   }
 
-  const qrData = newLoc.name && newLoc.lat && newLoc.lng? `${newLoc.name}|${newLoc.lat}|${newLoc.lng}` : '';
+  const qrData = selectedQR? `${selectedQR.name}|${selectedQR.lat}|${selectedQR.lng}` : '';
 
-  const addLocation = () => {
+  // ADD LOCATION - FIREBASE
+  const addLocation = async () => {
     if(!newLoc.name ||!newLoc.lat ||!newLoc.lng) return alert('Fill all');
-    setLocations([...locations, {...newLoc}]);
-    setNewLoc({name:'', lat:'', lng:''}) // form clear
+    await addDoc(collection(db, "locations"), {...newLoc, timestamp: new Date()});
+    setNewLoc({name:'', lat:'', lng:''})
     alert('Location Added');
+    loadAllData();
   }
 
-  const removeEmployee = (id: string) => {
-    setEmployees(employees.filter(emp => emp.id!== id));
-    alert('Employee Removed');
+  // REMOVE EMPLOYEE - FIREBASE
+  const removeEmployee = async (id: string) => {
+    if(confirm("Pakka delete karna hai?")) {
+      await deleteDoc(doc(db, "employees", id));
+      alert('Employee Removed');
+      loadAllData();
+    }
   }
+
+  // REMOVE LOCATION - FIREBASE
+  const removeLocation = async (id: string) => {
+    if(confirm("Pakka delete karna hai?")) {
+      await deleteDoc(doc(db, "locations", id));
+      alert('Location Removed');
+      loadAllData();
+    }
+  }
+
   useEffect(() => {
     if(showScanner){
       scannerRef.current = new Html5QrcodeScanner('reader', { fps: 10, qrbox: 250 }, false);
-  
       const onScanSuccess = (decodedText: string) => {
         handleAttendance(decodedText);
         scannerRef.current?.clear().catch(() => {});
         setShowScanner(false);
       };
-  
-      const onScanError = (_errorMessage: string) => {
-        // console.warn(errorMessage);
-      };
-  
-      scannerRef.current.render(onScanSuccess, onScanError, undefined);}
+      scannerRef.current.render(onScanSuccess, ()=>{}, undefined);
+    }
     return () => {
-      if(scannerRef.current){
-        scannerRef.current.clear().catch(() => {});
-      }
+      if(scannerRef.current){ scannerRef.current.clear().catch(() => {}); }
     }
   }, [showScanner]);
 
+  // ATTENDANCE SAVE - FIREBASE
   const handleAttendance = (qrData:string) => {
     const [locName, lat, lng] = qrData.split('|');
-    navigator.geolocation.getCurrentPosition((pos) => {
+    navigator.geolocation.getCurrentPosition(async (pos) => {
       const dist = getDistance(parseFloat(lat), parseFloat(lng), pos.coords.latitude, pos.coords.longitude);
       if(dist > 50) return setPopup(`❌ Too far! ${dist.toFixed(0)}m away`);
 
@@ -78,14 +103,16 @@ function App() {
       const existing = attendance.find(a=>a.empId===empLogin.id && a.date===today);
 
       if(!existing){
-        setAttendance([...attendance, {empId:empLogin.id, date:today, in:time, out:'', location:locName}]);
+        await addDoc(collection(db, "attendance"), {empId:empLogin.id, date:today, in:time, out:'', location:locName, timestamp: new Date()});
         setPopup(`✅ IN marked at ${locName} - ${time}`);
       } else if(!existing.out){
-        setAttendance(attendance.map(a=> a.empId===empLogin.id && a.date===today? {...a, out:time} : a));
+        await deleteDoc(doc(db, "attendance", existing.id));
+        await addDoc(collection(db, "attendance"), {...existing, out:time, timestamp: new Date()});
         setPopup(`✅ OUT marked at ${locName} - ${time}`);
       } else {
         setPopup('⚠️ Already IN and OUT today');
       }
+      loadAllData();
       setTimeout(()=>setPopup(''), 3000);
     }, ()=>setPopup('❌ Turn ON GPS'));
   }
@@ -140,8 +167,8 @@ function App() {
       {role==='home' && (
         <div style={styles.card}>
           <h2 style={{textAlign:'center'}}>GPS Attendance</h2>
-          <button style={styles.btn} onClick={()=>setRole('adminLogin')}>1. Admin Login</button>
-          <button style={styles.btn} onClick={()=>setRole('empLogin')}>2. Employee Login</button>
+          <button style={styles.btn} onClick={()=>setRole('adminLogin')}>Admin Login</button>
+          <button style={styles.btn} onClick={()=>setRole('empLogin')}>Employee Login</button>
         </div>
       )}
 
@@ -163,10 +190,10 @@ function App() {
         <div style={styles.card}>
           <h3>Admin Dashboard</h3>
           {!adminTab && <>
-            <button style={styles.btn} onClick={()=>setAdminTab('add')}>1. Add Employee</button>
-            <button style={styles.btn} onClick={()=>setAdminTab('remove')}>2. Remove Employee</button>
-            <button style={styles.btn} onClick={()=>setAdminTab('qr')}>3. Generate QR</button>
-            <button style={styles.btn} onClick={()=>setAdminTab('report')}>4. Reports</button>
+            <button style={styles.btn} onClick={()=>setAdminTab('add')}>Add Employee</button>
+            <button style={styles.btn} onClick={()=>setAdminTab('remove')}>Remove</button> {/* NAME CHANGE KIYA */}
+            <button style={styles.btn} onClick={()=>setAdminTab('qr')}>Generate QR</button>
+            <button style={styles.btn} onClick={()=>setAdminTab('report')}>Reports</button>
             <button style={{...styles.btn, background:'#ef4444', marginTop:20}} onClick={()=>setRole('home')}>Logout</button>
           </>}
 
@@ -179,14 +206,25 @@ function App() {
               <input style={styles.input} placeholder="Per Day Payment" type="number" value={newEmp.pay} onChange={e=>setNewEmp({...newEmp,pay:e.target.value})}/>
               <select style={styles.input} value={newEmp.location} onChange={e=>setNewEmp({...newEmp,location:e.target.value})}>
                 <option value="">Select Location</option>
-                {locations.map(l=><option key={l.name}>{l.name}</option>)}
+                {locations.map(l=><option key={l.id}>{l.name}</option>)}
               </select>
-              <button style={styles.btn} onClick={()=>{setEmployees([...employees,newEmp]); setNewEmp({id:'', name:'', pass:'', pay:'', location:''}); setAdminTab('')}}>Create</button>
+              <button style={styles.btn} onClick={async ()=>{await addDoc(collection(db, "employees"), {...newEmp, timestamp: new Date()}); setNewEmp({id:'', name:'', pass:'', pay:'', location:''}); setAdminTab(''); loadAllData();}}>Create</button>
               <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
             </div>
           )}
 
+          {/* YAHAN CHANGE KIYA - 2 OPTION AAYENGE */}
           {adminTab==='remove' && (
+            <div>
+              <h4>Remove</h4>
+              <button style={styles.btn} onClick={()=>setAdminTab('removeEmp')}>Employee</button>
+              <button style={styles.btn} onClick={()=>setAdminTab('removeLoc')}>Location</button>
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
+            </div>
+          )}
+
+          {/* EMPLOYEE LIST WITH REMOVE */}
+          {adminTab==='removeEmp' && (
             <div>
               <h4>Remove Employee</h4>
               {employees.length === 0 && <p>No employees yet</p>}
@@ -196,7 +234,34 @@ function App() {
                   <button style={{background:'red', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer'}} onClick={()=>removeEmployee(emp.id)}>Remove</button>
                 </div>
               ))}
-              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('remove')}>Back</button>
+            </div>
+          )}
+
+          {/* LOCATION LIST WITH REMOVE + SHOW QR */}
+          {adminTab==='removeLoc' && (
+            <div>
+              <h4>Remove Location</h4>
+              {locations.length === 0 && <p>No locations yet</p>}
+              {locations.map(loc => (
+                <div key={loc.id} style={{border:'1px solid #ddd', padding:10, margin:5, borderRadius:8}}>
+                  <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
+                    <span>{loc.name}</span>
+                    <div>
+                      <button style={{background:'green', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer', marginRight:5}} onClick={()=>setSelectedQR(loc)}>Show QR</button>
+                      <button style={{background:'red', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer'}} onClick={()=>removeLocation(loc.id)}>Remove</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {selectedQR && (
+                <div style={{textAlign:'center', marginTop:20, padding:15, border:'2px dashed #4f46e5', borderRadius:10}}>
+                  <h5>QR for: {selectedQR.name}</h5>
+                  <QRCodeSVG value={`${selectedQR.name}|${selectedQR.lat}|${selectedQR.lng}`} size={200} level="H" />
+                  <button style={{...styles.btn, background:'#6b7280', marginTop:10}} onClick={()=>setSelectedQR(null)}>Close QR</button>
+                </div>
+              )}
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('remove')}>Back</button>
             </div>
           )}
 
@@ -207,10 +272,10 @@ function App() {
               <input style={styles.input} placeholder="Latitude" type="number" value={newLoc.lat} onChange={e=>setNewLoc({...newLoc,lat:e.target.value})}/>
               <input style={styles.input} placeholder="Longitude" type="number" value={newLoc.lng} onChange={e=>setNewLoc({...newLoc,lng:e.target.value})}/>
               <button style={styles.btn} onClick={addLocation}>Save Location</button>
-              {qrData && (
+              {newLoc.name && newLoc.lat && newLoc.lng && (
                 <div style={{textAlign:'center', marginTop:20}}>
                   <h5>Scan this QR: {newLoc.name}</h5>
-                  <QRCodeSVG value={qrData} size={256} level="H" />
+                  <QRCodeSVG value={`${newLoc.name}|${newLoc.lat}|${newLoc.lng}`} size={256} level="H" />
                 </div>
               )}
               <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
