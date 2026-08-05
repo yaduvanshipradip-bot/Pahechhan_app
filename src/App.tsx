@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef } from 'react'; // YE LINE ADD KARO
+import { useState, useEffect, useRef } from 'react'; // YE ADD KIYA
 import { db } from './firebase';
 import { QRCodeSVG } from "qrcode.react";
-import { Html5QrcodeScanner } from "html5-qrcode";
+import { Html5Qrcode } from "html5-qrcode"; // CHANGE: Scanner import change
 import { collection, addDoc, getDocs, deleteDoc, doc, query, orderBy } from "firebase/firestore";
 
 const ADMIN = { id: 'Sandeep', password: 'Manager' };
@@ -21,8 +21,8 @@ function App() {
   const [reportData, setReportData] = useState<any>(null);
   const [reportMonthIndex, setReportMonthIndex] = useState(0);
   const [selectedQR, setSelectedQR] = useState<any>(null);
-  const [dayPopup, setDayPopup] = useState<any>(null); // NAYA: Date click popup
-  const scannerRef = useRef<any>(null);
+  const [dayPopup, setDayPopup] = useState<any>(null);
+  const scannerRef = useRef<Html5Qrcode | null>(null); // TYPE CHANGE
 
   // FIREBASE SE DATA LOAD
   useEffect(() => {
@@ -48,8 +48,6 @@ function App() {
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
   }
 
-  const qrData = selectedQR? `${selectedQR.name}|${selectedQR.lat}|${selectedQR.lng}` : '';
-
   const addLocation = async () => {
     if(!newLoc.name ||!newLoc.lat ||!newLoc.lng) return alert('Fill all');
     await addDoc(collection(db, "locations"), {...newLoc, timestamp: new Date()});
@@ -74,27 +72,31 @@ function App() {
     }
   }
 
-  // CHANGE 1: SCANNER ME REAR CAMERA FOR MOBILE
+  // FIXED SCANNER CODE
   useEffect(() => {
     if(showScanner){
-      // Mobile hai to environment/rear camera, PC hai to user/front
       const isMobile = /iPhone|iPad|Android/i.test(navigator.userAgent);
-      const config = {
-        fps: 10,
-        qrbox: 250,
-        facingMode: isMobile? "environment" : "user" // Yahi line nayi hai
-      };
+      const config = { fps: 10, qrbox: 250 };
 
-      scannerRef.current = new Html5QrcodeScanner('reader', config, false);
-      const onScanSuccess = (decodedText: string) => {
-        handleAttendance(decodedText);
-        scannerRef.current?.clear().catch(() => {});
-        setShowScanner(false);
-      };
-      scannerRef.current.render(onScanSuccess, ()=>{}, undefined);
+      scannerRef.current = new Html5Qrcode("reader"); // CHANGE
+      const cameraId = isMobile? { facingMode: "environment" } : { facingMode: "user" };
+
+      scannerRef.current.start(
+        cameraId,
+        config,
+        (decodedText: string) => {
+          handleAttendance(decodedText);
+          scannerRef.current?.stop().catch(() => {});
+          setShowScanner(false);
+        },
+        () => {}
+      ).catch(() => setPopup('❌ Camera access denied'));
     }
+
     return () => {
-      if(scannerRef.current){ scannerRef.current.clear().catch(() => {}); }
+      if(scannerRef.current){
+        scannerRef.current.stop().catch(() => {});
+      }
     }
   }, [showScanner]);
 
@@ -142,7 +144,6 @@ function App() {
     return {color:'yellow', text:hours.toFixed(1)+'h', data:record};
   }
 
-  // CHANGE 2: CALENDAR ME CLICK KARNE PAR POPUP
   const Calendar = ({month, year, empId}:{month:number, year:number, empId:string}) => {
     const daysInMonth = new Date(year, month+1, 0).getDate();
     const firstDay = new Date(year, month, 1).getDay();
@@ -154,7 +155,7 @@ function App() {
       days.push(
         <div
           key={d}
-          onClick={() => status.data && setDayPopup({date: dateStr,...status.data})} // CLICK PAR POPUP
+          onClick={() => status.data && setDayPopup({date: dateStr,...status.data})}
           style={{background:status.color, color:'white', padding:5, borderRadius:5, textAlign:'center', fontSize:12, cursor: status.data? 'pointer' : 'default'}}
         >
           {d}<br/>{status.text}
@@ -179,7 +180,6 @@ function App() {
     <div style={{background:'#f8fafc', minHeight:'100vh', padding:'20px'}}>
       {popup && <div style={{position:'fixed', top:20, left:'50%', transform:'translateX(-50%)', background:'#333', color:'white', padding:'12px 20px', borderRadius:10, zIndex:999}}>{popup}</div>}
 
-      {/* NAYA: DATE CLICK POPUP */}
       {dayPopup && (
         <div style={{position:'fixed', top:0, left:0, right:0, bottom:0, background:'rgba(0,0,0,0.5)', display:'flex', justifyContent:'center', alignItems:'center', zIndex:1000}} onClick={()=>setDayPopup(null)}>
           <div style={{background:'white', padding:20, borderRadius:16, minWidth:300}} onClick={(e)=>e.stopPropagation()}>
