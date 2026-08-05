@@ -14,7 +14,7 @@
     "jsx": "React-JSX",
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    "allowImportingTsExtensions": false  // YE ADD KAR
+    "allowImportingTsExtensions": false
   },
-  "include": ["src"]
+  "include": ["src", "vite-env.d.ts"]  // YE BADAL
 }
