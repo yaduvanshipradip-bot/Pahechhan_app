@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { db } from './firebase';
 import { QRCodeSVG } from "qrcode.react";
 import { Html5Qrcode } from "html5-qrcode";
-import { collection, addDoc, getDocs, deleteDoc, doc, query, orderBy } from "firebase/firestore";
+import { collection, addDoc, getDocs, deleteDoc, doc, query, orderBy, updateDoc } from "firebase/firestore";
 
 const ADMIN = { id: 'Sandeep', password: 'Manager' };
 
@@ -17,21 +17,18 @@ function App() {
   const [newLoc, setNewLoc] = useState({name:'', lat:'', lng:''});
   const [empLogin, setEmpLogin] = useState({id:'', pass:''});
   const [showScanner, setShowScanner] = useState(false);
-  const [scanType, setScanType] = useState<'IN' | 'OUT' | null>(null); // NAYA: IN/OUT ke liye
+  const [scanType, setScanType] = useState<'IN' | 'OUT' | null>(null);
   const [popup, setPopup] = useState('');
   const [reportData, setReportData] = useState<any>(null);
   const [reportMonthIndex, setReportMonthIndex] = useState(0);
   const [selectedQR, setSelectedQR] = useState<any>(null);
   const [dayPopup, setDayPopup] = useState<any>(null);
-  const [currentTime, setCurrentTime] = useState(new Date()); // NAYA: Live time
+  const [currentTime, setCurrentTime] = useState(new Date());
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const popupTimerRef = useRef<any>(null);
 
-  // FIREBASE SE DATA LOAD
-  useEffect(() => {
-    loadAllData();
-  }, []);
+  useEffect(() => { loadAllData(); }, []);
 
-  // LIVE TIME UPDATE
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
@@ -39,13 +36,13 @@ function App() {
 
   const loadAllData = async () => {
     const empSnap = await getDocs(collection(db, "employees"));
-    setEmployees(empSnap.docs.map(d => ({id: d.id,...d.data()})));
+    setEmployees(empSnap.docs.map(d => ({docId: d.id, ...d.data()}))); // docId add kiya
 
     const locSnap = await getDocs(collection(db, "locations"));
-    setLocations(locSnap.docs.map(d => ({id: d.id,...d.data()})));
+    setLocations(locSnap.docs.map(d => ({docId: d.id, ...d.data()})));
 
     const attSnap = await getDocs(query(collection(db, "attendance"), orderBy("timestamp", "desc")));
-    setAttendance(attSnap.docs.map(d => ({id: d.id,...d.data()})));
+    setAttendance(attSnap.docs.map(d => ({docId: d.id, ...d.data()})));
   }
 
   const getDistance = (lat1:number, lon1:number, lat2:number, lon2:number) => {
@@ -64,23 +61,22 @@ function App() {
     loadAllData();
   }
 
-  const removeEmployee = async (id: string) => {
-    if(confirm("Confirm")) {
-      await deleteDoc(doc(db, "employees", id));
+  const removeEmployee = async (docId: string) => { // docId se delete
+    if(confirm("Are you sure to remove this employee?")) {
+      await deleteDoc(doc(db, "employees", docId));
       alert('Employee Removed');
       loadAllData();
     }
   }
 
-  const removeLocation = async (id: string) => {
-    if(confirm("Confirm")) {
-      await deleteDoc(doc(db, "locations", id));
+  const removeLocation = async (docId: string) => {
+    if(confirm("Are you sure to remove this location?")) {
+      await deleteDoc(doc(db, "locations", docId));
       alert('Location Removed');
       loadAllData();
     }
   }
 
-  // FIXED SCANNER CODE
   useEffect(() => {
     if(showScanner){
       const isMobile = /iPhone|iPad|Android/i.test(navigator.userAgent);
@@ -95,7 +91,7 @@ function App() {
         (decodedText: string) => {
           handleAttendance(decodedText, scanType!);
           scannerRef.current?.stop().catch(() => {});
-          setShowScanner(false);
+          setShowScanner(false); // scan ke baad band
           setScanType(null);
         },
         () => {}
@@ -106,6 +102,7 @@ function App() {
       if(scannerRef.current){
         scannerRef.current.stop().catch(() => {});
       }
+      if(popupTimerRef.current) clearTimeout(popupTimerRef.current);
     }
   }, [showScanner, scanType]);
 
@@ -118,36 +115,51 @@ function App() {
     const [locName, lat, lng] = qrData.split('|');
     navigator.geolocation.getCurrentPosition(async (pos) => {
       const dist = getDistance(parseFloat(lat), parseFloat(lng), pos.coords.latitude, pos.coords.longitude);
-      if(dist > 50) return setPopup(`❌ Too far! ${dist.toFixed(0)}m away`);
+      let message = '';
+      
+      if(dist > 50) message = `❌ Too far! ${dist.toFixed(0)}m away`;
+      else {
+        const today = new Date().toISOString().split('T')[0];
+        const time = new Date().toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit', hour12:false});
+        const existing = attendance.find(a=>a.empId===empLogin.id && a.date===today);
 
-      const today = new Date().toISOString().split('T')[0];
-      const time = new Date().toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit', hour12:false});
-      const existing = attendance.find(a=>a.empId===empLogin.id && a.date===today);
-
-      if(type === 'IN'){
-        if(!existing){
-          await addDoc(collection(db, "attendance"), {empId:empLogin.id, date:today, in:time, out:'', location:locName, timestamp: new Date()});
-          setPopup(`✅ IN marked at ${locName} - ${time}`);
-        } else {
-          setPopup(`⚠️ IN already marked today`);
+        if(type === 'IN'){
+          if(!existing){
+            await addDoc(collection(db, "attendance"), {empId:empLogin.id, date:today, in:time, out:'', location:locName, timestamp: new Date()});
+            message = `✅ IN marked at ${locName} - ${time}`;
+          } else {
+            message = `⚠️ IN already marked today`;
+          }
         }
-      }
-      else if(type === 'OUT'){
-        if(existing &&!existing.out){
-          await deleteDoc(doc(db, "attendance", existing.id));
-          await addDoc(collection(db, "attendance"), {...existing, out:time, timestamp: new Date()});
-          setPopup(`✅ OUT marked at ${locName} - ${time}`);
-        } else if(existing && existing.out){
-          setPopup(`⚠️ OUT already marked today`);
-        } else {
-          setPopup(`❌ Pehle IN mark karo`);
+        else if(type === 'OUT'){
+          if(existing && !existing.out){
+            await updateDoc(doc(db, "attendance", existing.docId), {out: time, timestamp: new Date()}); // update use kiya
+            message = `✅ OUT marked at ${locName} - ${time}`;
+          } else if(existing && existing.out){
+            message = `⚠️ OUT already marked today`;
+          } else {
+            message = `❌ Pehle IN mark karo`;
+          }
         }
+        loadAllData();
       }
-      loadAllData();
+      
+      setPopup(message);
+      popupTimerRef.current = setTimeout(() => setPopup(''), 5000); // 5 sec auto
+      
     }, ()=>setPopup('❌ Turn ON GPS'));
   }
 
-  const closePopup = () => setPopup(''); // OK button ke liye
+  const closePopup = () => {
+    setPopup('');
+    if(popupTimerRef.current) clearTimeout(popupTimerRef.current);
+  }
+
+  const stopScan = () => {
+    scannerRef.current?.stop().catch(() => {});
+    setShowScanner(false);
+    setScanType(null);
+  }
 
   const showReport = (id: string) => {
     const emp = employees.find(e=>e.id===id);
@@ -160,12 +172,12 @@ function App() {
   const getDayStatus = (date: string, empId: string) => {
     const record = attendance.find(a=>a.empId===empId && a.date===date);
     if(!record) return {color:'red', text:'A', data:null};
-    if(!record.out) return {color:'blue', text:'P', data:record};
+    if(!record.out) return {color:'blue', text:`IN:${record.in}`, data:record}; // IN time show
     const inTime = new Date(`2000-01-01T${record.in}`);
     const outTime = new Date(`2000-01-01T${record.out}`);
     const hours = (outTime.getTime() - inTime.getTime()) / 1000 / 60 / 60;
-    if(hours >= 8) return {color:'green', text:hours.toFixed(1)+'h', data:record};
-    return {color:'yellow', text:hours.toFixed(1)+'h', data:record};
+    if(hours >= 8) return {color:'green', text:`${hours.toFixed(1)}h`, data:record};
+    return {color:'yellow', text:`${hours.toFixed(1)}h`, data:record};
   }
 
   const Calendar = ({month, year, empId}:{month:number, year:number, empId:string}) => {
@@ -180,7 +192,7 @@ function App() {
         <div
           key={d}
           onClick={() => status.data && setDayPopup({date: dateStr,...status.data})}
-          style={{background:status.color, color:'white', padding:5, borderRadius:5, textAlign:'center', fontSize:12, cursor: status.data? 'pointer' : 'default'}}
+          style={{background:status.color, color:'white', padding:5, borderRadius:5, textAlign:'center', fontSize:10, cursor: status.data? 'pointer' : 'default', lineHeight:'1.2'}}
         >
           {d}<br/>{status.text}
         </div>
@@ -188,7 +200,7 @@ function App() {
     }
     return (
       <div style={{display:'grid', gridTemplateColumns:'repeat(7,1fr)', gap:5, margin:'10px 0'}}>
-        {['S','M','T','W','T','F','S'].map(d=><b key={d} style={{textAlign:'center'}}>{d}</b>)}
+        {['S','M','T','W','T','F','S'].map(d=><b key={d} style={{textAlign:'center', fontSize:12}}>{d}</b>)}
         {days}
       </div>
     )
@@ -202,7 +214,6 @@ function App() {
 
   return (
     <div style={{background:'#f8fafc', minHeight:'100vh', display:'flex', flexDirection:'column'}}>
-      {/* POPUP with OK button */}
       {popup && (
         <div style={{position:'fixed', top:20, left:'50%', transform:'translateX(-50%)', background:'#333', color:'white', padding:'20px', borderRadius:10, zIndex:999, textAlign:'center', minWidth:280}}>
           <p style={{margin:'0 0 15px 0', fontSize:16}}>{popup}</p>
@@ -222,14 +233,13 @@ function App() {
         </div>
       )}
 
-      {/* NAYA HOME SCREEN */}
       {role==='home' && (
         <div style={{flex:1, display:'flex', flexDirection:'column'}}>
-          {/* Company Banner */}
           <div style={{background:'#FF6500', color:'white', padding:'20px', display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap'}}>
             <div style={{textAlign:'left'}}>
               <h1 style={{margin:0, fontSize:36, fontWeight:'bold'}}>AcoProof</h1>
-              <p style={{margin:0, fontSize:14}}>Acoustic & Soundproofing Engineering</p>
+              <p style={{margin:0, fontSize:14}}>Acoustic & Soundproofing</p>
+              <p style={{margin:0, fontSize:14}}>Engineering</p>
             </div>
             <div style={{textAlign:'right', fontSize:14}}>
               <div>{currentTime.toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'})}</div>
@@ -237,7 +247,6 @@ function App() {
             </div>
           </div>
 
-          {/* Center Buttons */}
           <div style={{flex:1, display:'flex', justifyContent:'center', alignItems:'center', padding:20}}>
             <div style={{...styles.card, width:'100%', maxWidth:400}}>
               <h2 style={{textAlign:'center', fontSize:32, fontWeight:'bold', marginBottom:20}}>PAHECHHAN</h2>
@@ -246,7 +255,6 @@ function App() {
             </div>
           </div>
 
-          {/* Footer */}
           <div style={{textAlign:'center', padding:'10px', color:'#888', fontSize:12}}>
             Created by PP 9409493788
           </div>
@@ -287,7 +295,7 @@ function App() {
               <input style={styles.input} placeholder="Per Day Payment" type="number" value={newEmp.pay} onChange={e=>setNewEmp({...newEmp,pay:e.target.value})}/>
               <select style={styles.input} value={newEmp.location} onChange={e=>setNewEmp({...newEmp,location:e.target.value})}>
                 <option value="">Select Location</option>
-                {locations.map(l=><option key={l.id}>{l.name}</option>)}
+                {locations.map(l=><option key={l.docId}>{l.name}</option>)}
               </select>
               <button style={styles.btn} onClick={async ()=>{await addDoc(collection(db, "employees"), {...newEmp, timestamp: new Date()}); setNewEmp({id:'', name:'', pass:'', pay:'', location:''}); setAdminTab(''); loadAllData();}}>Create</button>
               <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('')}>Back</button>
@@ -308,9 +316,9 @@ function App() {
               <h4>Remove Employee</h4>
               {employees.length === 0 && <p>No employees yet</p>}
               {employees.map(emp => (
-                <div key={emp.id} style={{display:'flex', justifyContent:'space-between', border:'1px solid #ddd', padding:10, margin:5, borderRadius:8}}>
+                <div key={emp.docId} style={{display:'flex', justifyContent:'space-between', border:'1px solid #ddd', padding:10, margin:5, borderRadius:8}}>
                   <span>{emp.name} - {emp.id}</span>
-                  <button style={{background:'red', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer'}} onClick={()=>removeEmployee(emp.id)}>Remove</button>
+                  <button style={{background:'red', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer'}} onClick={()=>removeEmployee(emp.docId)}>Remove</button>
                 </div>
               ))}
               <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setAdminTab('remove')}>Back</button>
@@ -322,12 +330,12 @@ function App() {
               <h4>Remove Location</h4>
               {locations.length === 0 && <p>No locations yet</p>}
               {locations.map(loc => (
-                <div key={loc.id} style={{border:'1px solid #ddd', padding:10, margin:5, borderRadius:8}}>
+                <div key={loc.docId} style={{border:'1px solid #ddd', padding:10, margin:5, borderRadius:8}}>
                   <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
                     <span>{loc.name}</span>
                     <div>
                       <button style={{background:'green', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer', marginRight:5}} onClick={()=>setSelectedQR(loc)}>Show QR</button>
-                      <button style={{background:'red', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer'}} onClick={()=>removeLocation(loc.id)}>Remove</button>
+                      <button style={{background:'red', color:'white', border:'none', padding:'5px 10px', borderRadius:5, cursor:'pointer'}} onClick={()=>removeLocation(loc.docId)}>Remove</button>
                     </div>
                   </div>
                 </div>
@@ -389,7 +397,7 @@ function App() {
                 <Calendar month={month} year={year} empId={reportData.emp.id}/>
                 <h5 style={{background:'#4f46e5', color:'white', padding:10, borderRadius:8}}> {reportMonthIndex === 0? 'Current' : reportMonthIndex + ' Month Ago'} Salary: ₹{salary}</h5>
                 <div style={{display:'flex', gap:10, fontSize:12, margin:'10px 0', flexWrap:'wrap'}}>
-                  <span>🟢 8h+</span><span>🟡 {'<8h'}</span><span>🔵 Present</span><span>🔴 Absent</span>
+                  <span>🟢 8h+</span><span>🟡 {'<'}8h</span><span>🔵 Only IN</span><span>🔴 Absent</span>
                 </div>
                 <button style={styles.btn} onClick={()=>{setReportData(null); setReportMonthIndex(0)}}>Back</button>
               </div>
@@ -411,7 +419,6 @@ function App() {
         </div>
       )}
 
-      {/* EMPLOYEE SCREEN - IN/OUT BUTTONS */}
       {role==='employee' && (
         <div style={styles.card}>
           <h3>Mark Attendance</h3>
@@ -419,14 +426,18 @@ function App() {
 
           {!showScanner && (
             <>
-              <button style={styles.btn} onClick={()=>startScan('IN')}>1. IN</button>
-              <button style={styles.btn} onClick={()=>startScan('OUT')}>2. OUT</button>
+              <button style={styles.btn} onClick={()=>startScan('IN')}>IN</button>
+              <button style={styles.btn} onClick={()=>startScan('OUT')}>OUT</button>
+              <button style={{...styles.btn, background:'#ef4444'}} onClick={()=>setRole('home')}>Logout</button>
             </>
           )}
 
-          <div id="reader" style={{width:'100%', marginTop:10}}></div>
-
-          {!showScanner && <button style={{...styles.btn, background:'#ef4444'}} onClick={()=>setRole('home')}>Logout</button>}
+          {showScanner && (
+            <>
+              <div id="reader" style={{width:'100%', marginTop:10}}></div>
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={stopScan}>Back</button>
+            </>
+          )}
         </div>
       )}
     </div>
