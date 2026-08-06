@@ -26,6 +26,7 @@ function App() {
   const [currentTime, setCurrentTime] = useState(new Date());
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const popupTimerRef = useRef<any>(null);
+  const isProcessingRef = useRef(false); // NAYA: double scan rokne ke liye
 
   useEffect(() => { loadAllData(); }, []);
 
@@ -36,7 +37,7 @@ function App() {
 
   const loadAllData = async () => {
     const empSnap = await getDocs(collection(db, "employees"));
-    setEmployees(empSnap.docs.map(d => ({docId: d.id, ...d.data()}))); // docId add kiya
+    setEmployees(empSnap.docs.map(d => ({docId: d.id, ...d.data()})));
 
     const locSnap = await getDocs(collection(db, "locations"));
     setLocations(locSnap.docs.map(d => ({docId: d.id, ...d.data()})));
@@ -61,7 +62,7 @@ function App() {
     loadAllData();
   }
 
-  const removeEmployee = async (docId: string) => { // docId se delete
+  const removeEmployee = async (docId: string) => {
     if(confirm("Are you sure to remove this employee?")) {
       await deleteDoc(doc(db, "employees", docId));
       alert('Employee Removed');
@@ -77,8 +78,9 @@ function App() {
     }
   }
 
+  // CHANGE 1: SCANNER LOGIC
   useEffect(() => {
-    if(showScanner){
+    if(showScanner && scanType && !scannerRef.current){
       const isMobile = /iPhone|iPad|Android/i.test(navigator.userAgent);
       const config = { fps: 10, qrbox: 250 };
 
@@ -89,10 +91,9 @@ function App() {
         cameraId,
         config,
         (decodedText: string) => {
+          if(isProcessingRef.current) return; // double scan rok
+          isProcessingRef.current = true;
           handleAttendance(decodedText, scanType!);
-          scannerRef.current?.stop().catch(() => {});
-          setShowScanner(false); // scan ke baad band
-          setScanType(null);
         },
         () => {}
       ).catch(() => setPopup('❌ Camera access denied'));
@@ -101,6 +102,7 @@ function App() {
     return () => {
       if(scannerRef.current){
         scannerRef.current.stop().catch(() => {});
+        scannerRef.current = null;
       }
       if(popupTimerRef.current) clearTimeout(popupTimerRef.current);
     }
@@ -109,8 +111,10 @@ function App() {
   const startScan = (type: 'IN' | 'OUT') => {
     setScanType(type);
     setShowScanner(true);
+    isProcessingRef.current = false;
   }
 
+  // CHANGE 2: HANDLE ATTENDANCE
   const handleAttendance = (qrData:string, type: 'IN' | 'OUT') => {
     const [locName, lat, lng] = qrData.split('|');
     navigator.geolocation.getCurrentPosition(async (pos) => {
@@ -133,7 +137,7 @@ function App() {
         }
         else if(type === 'OUT'){
           if(existing && !existing.out){
-            await updateDoc(doc(db, "attendance", existing.docId), {out: time, timestamp: new Date()}); // update use kiya
+            await updateDoc(doc(db, "attendance", existing.docId), {out: time, timestamp: new Date()});
             message = `✅ OUT marked at ${locName} - ${time}`;
           } else if(existing && existing.out){
             message = `⚠️ OUT already marked today`;
@@ -145,20 +149,34 @@ function App() {
       }
       
       setPopup(message);
-      popupTimerRef.current = setTimeout(() => setPopup(''), 5000); // 5 sec auto
       
-    }, ()=>setPopup('❌ Turn ON GPS'));
+      // CHANGE 3: 5 sec baad popup hatao aur scanner wapas on kar do
+      popupTimerRef.current = setTimeout(() => {
+        setPopup('');
+        isProcessingRef.current = false; // agla scan allow
+      }, 5000);
+      
+    }, ()=>{
+      setPopup('❌ Turn ON GPS');
+      popupTimerRef.current = setTimeout(() => {
+        setPopup('');
+        isProcessingRef.current = false;
+      }, 5000);
+    });
   }
 
   const closePopup = () => {
     setPopup('');
+    isProcessingRef.current = false;
     if(popupTimerRef.current) clearTimeout(popupTimerRef.current);
   }
 
   const stopScan = () => {
     scannerRef.current?.stop().catch(() => {});
+    scannerRef.current = null;
     setShowScanner(false);
     setScanType(null);
+    isProcessingRef.current = false;
   }
 
   const showReport = (id: string) => {
@@ -172,7 +190,7 @@ function App() {
   const getDayStatus = (date: string, empId: string) => {
     const record = attendance.find(a=>a.empId===empId && a.date===date);
     if(!record) return {color:'red', text:'A', data:null};
-    if(!record.out) return {color:'blue', text:`IN:${record.in}`, data:record}; // IN time show
+    if(!record.out) return {color:'blue', text:`IN:${record.in}`, data:record};
     const inTime = new Date(`2000-01-01T${record.in}`);
     const outTime = new Date(`2000-01-01T${record.out}`);
     const hours = (outTime.getTime() - inTime.getTime()) / 1000 / 60 / 60;
