@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef } from 'react'; // YE ADD KIYA
+import { useState, useEffect, useRef } from 'react';
 import { db } from './firebase';
 import { QRCodeSVG } from "qrcode.react";
-import { Html5Qrcode } from "html5-qrcode"; // CHANGE: Scanner import change
+import { Html5Qrcode } from "html5-qrcode";
 import { collection, addDoc, getDocs, deleteDoc, doc, query, orderBy } from "firebase/firestore";
 
 const ADMIN = { id: 'Sandeep', password: 'Manager' };
@@ -17,16 +17,24 @@ function App() {
   const [newLoc, setNewLoc] = useState({name:'', lat:'', lng:''});
   const [empLogin, setEmpLogin] = useState({id:'', pass:''});
   const [showScanner, setShowScanner] = useState(false);
+  const [scanType, setScanType] = useState<'IN' | 'OUT' | null>(null); // NAYA: IN/OUT ke liye
   const [popup, setPopup] = useState('');
   const [reportData, setReportData] = useState<any>(null);
   const [reportMonthIndex, setReportMonthIndex] = useState(0);
   const [selectedQR, setSelectedQR] = useState<any>(null);
   const [dayPopup, setDayPopup] = useState<any>(null);
-  const scannerRef = useRef<Html5Qrcode | null>(null); // TYPE CHANGE
+  const [currentTime, setCurrentTime] = useState(new Date()); // NAYA: Live time
+  const scannerRef = useRef<Html5Qrcode | null>(null);
 
   // FIREBASE SE DATA LOAD
   useEffect(() => {
     loadAllData();
+  }, []);
+
+  // LIVE TIME UPDATE
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(timer);
   }, []);
 
   const loadAllData = async () => {
@@ -57,7 +65,7 @@ function App() {
   }
 
   const removeEmployee = async (id: string) => {
-    if(confirm("Pakka delete karna hai?")) {
+    if(confirm("Confirm")) {
       await deleteDoc(doc(db, "employees", id));
       alert('Employee Removed');
       loadAllData();
@@ -65,7 +73,7 @@ function App() {
   }
 
   const removeLocation = async (id: string) => {
-    if(confirm("Pakka delete karna hai?")) {
+    if(confirm("Confirm")) {
       await deleteDoc(doc(db, "locations", id));
       alert('Location Removed');
       loadAllData();
@@ -78,16 +86,17 @@ function App() {
       const isMobile = /iPhone|iPad|Android/i.test(navigator.userAgent);
       const config = { fps: 10, qrbox: 250 };
 
-      scannerRef.current = new Html5Qrcode("reader"); // CHANGE
+      scannerRef.current = new Html5Qrcode("reader");
       const cameraId = isMobile? { facingMode: "environment" } : { facingMode: "user" };
 
       scannerRef.current.start(
         cameraId,
         config,
         (decodedText: string) => {
-          handleAttendance(decodedText);
+          handleAttendance(decodedText, scanType!);
           scannerRef.current?.stop().catch(() => {});
           setShowScanner(false);
+          setScanType(null);
         },
         () => {}
       ).catch(() => setPopup('❌ Camera access denied'));
@@ -98,9 +107,14 @@ function App() {
         scannerRef.current.stop().catch(() => {});
       }
     }
-  }, [showScanner]);
+  }, [showScanner, scanType]);
 
-  const handleAttendance = (qrData:string) => {
+  const startScan = (type: 'IN' | 'OUT') => {
+    setScanType(type);
+    setShowScanner(true);
+  }
+
+  const handleAttendance = (qrData:string, type: 'IN' | 'OUT') => {
     const [locName, lat, lng] = qrData.split('|');
     navigator.geolocation.getCurrentPosition(async (pos) => {
       const dist = getDistance(parseFloat(lat), parseFloat(lng), pos.coords.latitude, pos.coords.longitude);
@@ -110,20 +124,30 @@ function App() {
       const time = new Date().toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit', hour12:false});
       const existing = attendance.find(a=>a.empId===empLogin.id && a.date===today);
 
-      if(!existing){
-        await addDoc(collection(db, "attendance"), {empId:empLogin.id, date:today, in:time, out:'', location:locName, timestamp: new Date()});
-        setPopup(`✅ IN marked at ${locName} - ${time}`);
-      } else if(!existing.out){
-        await deleteDoc(doc(db, "attendance", existing.id));
-        await addDoc(collection(db, "attendance"), {...existing, out:time, timestamp: new Date()});
-        setPopup(`✅ OUT marked at ${locName} - ${time}`);
-      } else {
-        setPopup('⚠️ Already IN and OUT today');
+      if(type === 'IN'){
+        if(!existing){
+          await addDoc(collection(db, "attendance"), {empId:empLogin.id, date:today, in:time, out:'', location:locName, timestamp: new Date()});
+          setPopup(`✅ IN marked at ${locName} - ${time}`);
+        } else {
+          setPopup(`⚠️ IN already marked today`);
+        }
+      }
+      else if(type === 'OUT'){
+        if(existing &&!existing.out){
+          await deleteDoc(doc(db, "attendance", existing.id));
+          await addDoc(collection(db, "attendance"), {...existing, out:time, timestamp: new Date()});
+          setPopup(`✅ OUT marked at ${locName} - ${time}`);
+        } else if(existing && existing.out){
+          setPopup(`⚠️ OUT already marked today`);
+        } else {
+          setPopup(`❌ Pehle IN mark karo`);
+        }
       }
       loadAllData();
-      setTimeout(()=>setPopup(''), 3000);
     }, ()=>setPopup('❌ Turn ON GPS'));
   }
+
+  const closePopup = () => setPopup(''); // OK button ke liye
 
   const showReport = (id: string) => {
     const emp = employees.find(e=>e.id===id);
@@ -171,14 +195,20 @@ function App() {
   }
 
   const styles:any = {
-    btn:{background:'#4f46e5', color:'white', padding:'14px', border:'none', borderRadius:'10px', width:'100%', margin:'8px 0', fontWeight:'bold', cursor:'pointer'},
+    btn:{background:'#4f46e5', color:'white', padding:'14px', border:'none', borderRadius:'10px', width:'100%', margin:'8px 0', fontWeight:'bold', cursor:'pointer', fontSize:16},
     input:{width:'100%', padding:'12px', margin:'8px 0', border:'1px solid #ddd', borderRadius:'8px'},
     card:{background:'white', padding:'20px', borderRadius:'16px', maxWidth:'600px', margin:'20px auto', boxShadow:'0 4px 12px rgba(0,0,0,0.1)'}
   }
 
   return (
-    <div style={{background:'#f8fafc', minHeight:'100vh', padding:'20px'}}>
-      {popup && <div style={{position:'fixed', top:20, left:'50%', transform:'translateX(-50%)', background:'#333', color:'white', padding:'12px 20px', borderRadius:10, zIndex:999}}>{popup}</div>}
+    <div style={{background:'#f8fafc', minHeight:'100vh', display:'flex', flexDirection:'column'}}>
+      {/* POPUP with OK button */}
+      {popup && (
+        <div style={{position:'fixed', top:20, left:'50%', transform:'translateX(-50%)', background:'#333', color:'white', padding:'20px', borderRadius:10, zIndex:999, textAlign:'center', minWidth:280}}>
+          <p style={{margin:'0 0 15px 0', fontSize:16}}>{popup}</p>
+          <button onClick={closePopup} style={{background:'#4f46e5', color:'white', border:'none', padding:'10px 30px', borderRadius:8, fontWeight:'bold', cursor:'pointer'}}>OK</button>
+        </div>
+      )}
 
       {dayPopup && (
         <div style={{position:'fixed', top:0, left:0, right:0, bottom:0, background:'rgba(0,0,0,0.5)', display:'flex', justifyContent:'center', alignItems:'center', zIndex:1000}} onClick={()=>setDayPopup(null)}>
@@ -192,16 +222,39 @@ function App() {
         </div>
       )}
 
+      {/* NAYA HOME SCREEN */}
       {role==='home' && (
-        <div style={styles.card}>
-          <h2 style={{textAlign:'center'}}>GPS Attendance</h2>
-          <button style={styles.btn} onClick={()=>setRole('adminLogin')}>Admin Login</button>
-          <button style={styles.btn} onClick={()=>setRole('empLogin')}>Employee Login</button>
+        <div style={{flex:1, display:'flex', flexDirection:'column'}}>
+          {/* Company Banner */}
+          <div style={{background:'#FF6500', color:'white', padding:'20px', display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap'}}>
+            <div style={{textAlign:'left'}}>
+              <h1 style={{margin:0, fontSize:36, fontWeight:'bold'}}>AcoProof</h1>
+              <p style={{margin:0, fontSize:14}}>Acoustic & Soundproofing Engineering</p>
+            </div>
+            <div style={{textAlign:'right', fontSize:14}}>
+              <div>{currentTime.toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'})}</div>
+              <div>{currentTime.toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit', second:'2-digit'})}</div>
+            </div>
+          </div>
+
+          {/* Center Buttons */}
+          <div style={{flex:1, display:'flex', justifyContent:'center', alignItems:'center', padding:20}}>
+            <div style={{...styles.card, width:'100%', maxWidth:400}}>
+              <h2 style={{textAlign:'center', fontSize:32, fontWeight:'bold', marginBottom:20}}>PAHECHHAN</h2>
+              <button style={styles.btn} onClick={()=>setRole('adminLogin')}>Admin Login</button>
+              <button style={styles.btn} onClick={()=>setRole('empLogin')}>Employee Login</button>
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div style={{textAlign:'center', padding:'10px', color:'#888', fontSize:12}}>
+            Created by PP 9409493788
+          </div>
         </div>
       )}
 
       {role==='adminLogin' && (
-        <div style={styles.card}>
+        <div style={{...styles.card, marginTop:50}}>
           <h3>Admin Login</h3>
           <input style={styles.input} placeholder="ID" id="aid"/>
           <input style={styles.input} type="password" placeholder="Password" id="apass"/>
@@ -358,13 +411,22 @@ function App() {
         </div>
       )}
 
+      {/* EMPLOYEE SCREEN - IN/OUT BUTTONS */}
       {role==='employee' && (
         <div style={styles.card}>
           <h3>Mark Attendance</h3>
-          <p>Scan QR at Work Location</p>
-          {!showScanner && <button style={styles.btn} onClick={()=>setShowScanner(true)}>📷 Scan QR</button>}
-          <div id="reader" style={{width:'100%'}}></div>
-          <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setRole('home')}>Logout</button>
+          <p>Select option and scan QR at Work Location</p>
+
+          {!showScanner && (
+            <>
+              <button style={styles.btn} onClick={()=>startScan('IN')}>1. IN</button>
+              <button style={styles.btn} onClick={()=>startScan('OUT')}>2. OUT</button>
+            </>
+          )}
+
+          <div id="reader" style={{width:'100%', marginTop:10}}></div>
+
+          {!showScanner && <button style={{...styles.btn, background:'#ef4444'}} onClick={()=>setRole('home')}>Logout</button>}
         </div>
       )}
     </div>
