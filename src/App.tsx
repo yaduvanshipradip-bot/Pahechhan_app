@@ -26,7 +26,7 @@ function App() {
   const [currentTime, setCurrentTime] = useState(new Date());
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const popupTimerRef = useRef<any>(null);
-  const isProcessingRef = useRef(false); // NAYA: double scan rokne ke liye
+  const isProcessingRef = useRef(false);
 
   useEffect(() => { loadAllData(); }, []);
 
@@ -38,10 +38,8 @@ function App() {
   const loadAllData = async () => {
     const empSnap = await getDocs(collection(db, "employees"));
     setEmployees(empSnap.docs.map(d => ({docId: d.id, ...d.data()})));
-
     const locSnap = await getDocs(collection(db, "locations"));
     setLocations(locSnap.docs.map(d => ({docId: d.id, ...d.data()})));
-
     const attSnap = await getDocs(query(collection(db, "attendance"), orderBy("timestamp", "desc")));
     setAttendance(attSnap.docs.map(d => ({docId: d.id, ...d.data()})));
   }
@@ -78,27 +76,23 @@ function App() {
     }
   }
 
-  // CHANGE 1: SCANNER LOGIC
   useEffect(() => {
     if(showScanner && scanType && !scannerRef.current){
       const isMobile = /iPhone|iPad|Android/i.test(navigator.userAgent);
       const config = { fps: 10, qrbox: 250 };
-
       scannerRef.current = new Html5Qrcode("reader");
       const cameraId = isMobile? { facingMode: "environment" } : { facingMode: "user" };
-
       scannerRef.current.start(
         cameraId,
         config,
         (decodedText: string) => {
-          if(isProcessingRef.current) return; // double scan rok
+          if(isProcessingRef.current) return;
           isProcessingRef.current = true;
           handleAttendance(decodedText, scanType!);
         },
         () => {}
       ).catch(() => setPopup('❌ Camera access denied'));
     }
-
     return () => {
       if(scannerRef.current){
         scannerRef.current.stop().catch(() => {});
@@ -114,13 +108,11 @@ function App() {
     isProcessingRef.current = false;
   }
 
-  // CHANGE 2: HANDLE ATTENDANCE
   const handleAttendance = (qrData:string, type: 'IN' | 'OUT') => {
     const [locName, lat, lng] = qrData.split('|');
     navigator.geolocation.getCurrentPosition(async (pos) => {
       const dist = getDistance(parseFloat(lat), parseFloat(lng), pos.coords.latitude, pos.coords.longitude);
       let message = '';
-      
       if(dist > 50) message = `❌ Too far! ${dist.toFixed(0)}m away`;
       else {
         const today = new Date().toISOString().split('T')[0];
@@ -147,15 +139,11 @@ function App() {
         }
         loadAllData();
       }
-      
       setPopup(message);
-      
-      // CHANGE 3: 5 sec baad popup hatao aur scanner wapas on kar do
       popupTimerRef.current = setTimeout(() => {
         setPopup('');
-        isProcessingRef.current = false; // agla scan allow
+        isProcessingRef.current = false;
       }, 5000);
-      
     }, ()=>{
       setPopup('❌ Turn ON GPS');
       popupTimerRef.current = setTimeout(() => {
@@ -264,7 +252,6 @@ function App() {
               <div>{currentTime.toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit', second:'2-digit'})}</div>
             </div>
           </div>
-
           <div style={{flex:1, display:'flex', justifyContent:'center', alignItems:'center', padding:20}}>
             <div style={{...styles.card, width:'100%', maxWidth:400}}>
               <h2 style={{textAlign:'center', fontSize:32, fontWeight:'bold', marginBottom:20}}>PAHECHHAN</h2>
@@ -272,7 +259,6 @@ function App() {
               <button style={styles.btn} onClick={()=>setRole('empLogin')}>Employee Login</button>
             </div>
           </div>
-
           <div style={{textAlign:'center', padding:'10px', color:'#888', fontSize:12}}>
             Created by PP 9409493788
           </div>
@@ -386,7 +372,7 @@ function App() {
             </div>
           )}
 
-          {adminTab==='report' &&!reportData && (
+          {adminTab==='report' && !reportData && (
             <div>
               <h4>Monthly Report</h4>
               <input style={styles.input} placeholder="Employee ID" id="rid"/>
@@ -401,9 +387,14 @@ function App() {
             const month = d.getMonth();
             const year = d.getFullYear();
             const monthName = d.toLocaleString('en', {month:'long'});
-            const monthData = reportData.empData.filter((a:any)=>a.date.startsWith(`${year}-${String(month+1).padStart(2,'0')}`) && a.in && a.out);
+            const monthData = reportData.empData.filter((a:any)=>{
+              if(!a.date.startsWith(`${year}-${String(month+1).padStart(2,'0')}`) || !a.in || !a.out) return false;
+              const inTime = new Date(`2000-01-01T${a.in}`);
+              const outTime = new Date(`2000-01-01T${a.out}`);
+              const hours = (outTime.getTime() - inTime.getTime()) / 1000 / 60 / 60;
+              return hours >= 8;
+            });
             const salary = monthData.length * parseFloat(reportData.emp.pay || 0);
-
             return (
               <div>
                 <h4>{reportData.emp.name} - Report</h4>
@@ -413,9 +404,16 @@ function App() {
                   <button style={{padding:'8px 16px', border:'none', background:'#4f46e5', color:'white', borderRadius:8}} onClick={()=>setReportMonthIndex(reportMonthIndex > 0? reportMonthIndex - 1 : 0)} disabled={reportMonthIndex <= 0}>Next →</button>
                 </div>
                 <Calendar month={month} year={year} empId={reportData.emp.id}/>
-                <h5 style={{background:'#4f46e5', color:'white', padding:10, borderRadius:8}}> {reportMonthIndex === 0? 'Current' : reportMonthIndex + ' Month Ago'} Salary: ₹{salary}</h5>
+                <h5 style={{background:'#4f46e5', color:'white', padding:10, borderRadius:8}}> 
+                  {reportMonthIndex === 0? 'Current' : reportMonthIndex + ' Month Ago'} Salary: ₹{salary}
+                  <br/>
+                  <span style={{fontSize:12, fontWeight:'normal'}}>Duty Days: {monthData.length}</span>
+                </h5>
                 <div style={{display:'flex', gap:10, fontSize:12, margin:'10px 0', flexWrap:'wrap'}}>
-                  <span>🟢 8h+</span><span>🟡 {'<'}8h</span><span>🔵 Only IN</span><span>🔴 Absent</span>
+                  <span>🟢 8h+ = Salary</span>
+                  <span>🟡 &lt;8h = No Salary</span>
+                  <span>🔵 Only IN</span>
+                  <span>🔴 Absent</span>
                 </div>
                 <button style={styles.btn} onClick={()=>{setReportData(null); setReportMonthIndex(0)}}>Back</button>
               </div>
@@ -425,7 +423,7 @@ function App() {
       )}
 
       {role==='empLogin' && (
-        <div style={styles.card}>
+        <div style={{...styles.card, marginTop:50}}>
           <h3>Employee Login</h3>
           <input style={styles.input} placeholder="ID" onChange={e=>setEmpLogin({...empLogin,id:e.target.value})}/>
           <input style={styles.input} type="password" placeholder="Password" onChange={e=>setEmpLogin({...empLogin,pass:e.target.value})}/>
@@ -441,7 +439,6 @@ function App() {
         <div style={styles.card}>
           <h3>Mark Attendance</h3>
           <p>Select option and scan QR at Work Location</p>
-
           {!showScanner && (
             <>
               <button style={styles.btn} onClick={()=>startScan('IN')}>IN</button>
@@ -449,7 +446,6 @@ function App() {
               <button style={{...styles.btn, background:'#ef4444'}} onClick={()=>setRole('home')}>Logout</button>
             </>
           )}
-
           {showScanner && (
             <>
               <div id="reader" style={{width:'100%', marginTop:10}}></div>
