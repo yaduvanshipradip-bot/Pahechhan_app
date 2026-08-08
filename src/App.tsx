@@ -24,6 +24,10 @@ function App() {
   const [selectedQR, setSelectedQR] = useState<any>(null);
   const [dayPopup, setDayPopup] = useState<any>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [showLocationFinder, setShowLocationFinder] = useState(false);
+  const [myLat, setMyLat] = useState<number | null>(null);
+  const [myLng, setMyLng] = useState<number | null>(null);
+
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const popupTimerRef = useRef<any>(null);
   const isProcessingRef = useRef(false);
@@ -37,11 +41,11 @@ function App() {
 
   const loadAllData = async () => {
     const empSnap = await getDocs(collection(db, "employees"));
-    setEmployees(empSnap.docs.map(d => ({docId: d.id, ...d.data()})));
+    setEmployees(empSnap.docs.map(d => ({docId: d.id,...d.data()})));
     const locSnap = await getDocs(collection(db, "locations"));
-    setLocations(locSnap.docs.map(d => ({docId: d.id, ...d.data()})));
+    setLocations(locSnap.docs.map(d => ({docId: d.id,...d.data()})));
     const attSnap = await getDocs(query(collection(db, "attendance"), orderBy("timestamp", "desc")));
-    setAttendance(attSnap.docs.map(d => ({docId: d.id, ...d.data()})));
+    setAttendance(attSnap.docs.map(d => ({docId: d.id,...d.data()})));
   }
 
   const getDistance = (lat1:number, lon1:number, lat2:number, lon2:number) => {
@@ -76,8 +80,23 @@ function App() {
     }
   }
 
+  const openMapWithRadius = (loc: any) => {
+    navigator.geolocation.getCurrentPosition((pos) => {
+      setMyLat(pos.coords.latitude);
+      setMyLng(pos.coords.longitude);
+      const distance = getDistance(parseFloat(loc.lat), parseFloat(loc.lng), pos.coords.latitude, pos.coords.longitude);
+      const mapUrl = `https://www.google.com/maps?q=${loc.lat},${loc.lng}&z=17`;
+      window.open(mapUrl, '_blank');
+      setPopup(`📍 ${loc.name}\nAap yaha se ${distance.toFixed(0)}m door ho\n50m ke andar aake QR scan karein`);
+    }, () => {
+      const mapUrl = `https://www.google.com/maps?q=${loc.lat},${loc.lng}&z=17`;
+      window.open(mapUrl, '_blank');
+      setPopup(`📍 ${loc.name}\nGPS ON karke distance check karein`);
+    });
+  }
+
   useEffect(() => {
-    if(showScanner && scanType && !scannerRef.current){
+    if(showScanner && scanType &&!scannerRef.current){
       const isMobile = /iPhone|iPad|Android/i.test(navigator.userAgent);
       const config = { fps: 10, qrbox: 250 };
       scannerRef.current = new Html5Qrcode("reader");
@@ -128,7 +147,7 @@ function App() {
           }
         }
         else if(type === 'OUT'){
-          if(existing && !existing.out){
+          if(existing &&!existing.out){
             await updateDoc(doc(db, "attendance", existing.docId), {out: time, timestamp: new Date()});
             message = `✅ OUT marked at ${locName} - ${time}`;
           } else if(existing && existing.out){
@@ -221,7 +240,7 @@ function App() {
   return (
     <div style={{background:'#f8fafc', minHeight:'100vh', display:'flex', flexDirection:'column'}}>
       {popup && (
-        <div style={{position:'fixed', top:20, left:'50%', transform:'translateX(-50%)', background:'#333', color:'white', padding:'20px', borderRadius:10, zIndex:999, textAlign:'center', minWidth:280}}>
+        <div style={{position:'fixed', top:20, left:'50%', transform:'translateX(-50%)', background:'#333', color:'white', padding:'20px', borderRadius:10, zIndex:999, textAlign:'center', minWidth:280, whiteSpace:'pre-line'}}>
           <p style={{margin:'0 0 15px 0', fontSize:16}}>{popup}</p>
           <button onClick={closePopup} style={{background:'#4f46e5', color:'white', border:'none', padding:'10px 30px', borderRadius:8, fontWeight:'bold', cursor:'pointer'}}>OK</button>
         </div>
@@ -372,7 +391,7 @@ function App() {
             </div>
           )}
 
-          {adminTab==='report' && !reportData && (
+          {adminTab==='report' &&!reportData && (
             <div>
               <h4>Monthly Report</h4>
               <input style={styles.input} placeholder="Employee ID" id="rid"/>
@@ -388,7 +407,7 @@ function App() {
             const year = d.getFullYear();
             const monthName = d.toLocaleString('en', {month:'long'});
             const monthData = reportData.empData.filter((a:any)=>{
-              if(!a.date.startsWith(`${year}-${String(month+1).padStart(2,'0')}`) || !a.in || !a.out) return false;
+              if(!a.date.startsWith(`${year}-${String(month+1).padStart(2,'0')}`) ||!a.in ||!a.out) return false;
               const inTime = new Date(`2000-01-01T${a.in}`);
               const outTime = new Date(`2000-01-01T${a.out}`);
               const hours = (outTime.getTime() - inTime.getTime()) / 1000 / 60 / 60;
@@ -439,12 +458,29 @@ function App() {
         <div style={styles.card}>
           <h3>Mark Attendance</h3>
           <p>Select option and scan QR at Work Location</p>
-          {!showScanner && (
+          {!showScanner &&!showLocationFinder && (
             <>
               <button style={styles.btn} onClick={()=>startScan('IN')}>IN</button>
               <button style={styles.btn} onClick={()=>startScan('OUT')}>OUT</button>
+              <button style={{...styles.btn, background:'#10b981'}} onClick={()=>setShowLocationFinder(true)}>📍 Find Location</button>
               <button style={{...styles.btn, background:'#ef4444'}} onClick={()=>setRole('home')}>Logout</button>
             </>
+          )}
+          {showLocationFinder && (
+            <div>
+              <h4>Select Location to View on Map</h4>
+              {locations.length === 0 && <p>No locations added yet</p>}
+              {locations.map(loc => (
+                <button
+                  key={loc.docId}
+                  style={{...styles.btn, background:'#0ea5e9'}}
+                  onClick={()=>openMapWithRadius(loc)}
+                >
+                  📍 {loc.name}
+                </button>
+              ))}
+              <button style={{...styles.btn, background:'#6b7280'}} onClick={()=>setShowLocationFinder(false)}>Back</button>
+            </div>
           )}
           {showScanner && (
             <>
