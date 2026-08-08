@@ -132,7 +132,7 @@ function App() {
     navigator.geolocation.getCurrentPosition(async (pos) => {
       const dist = getDistance(parseFloat(lat), parseFloat(lng), pos.coords.latitude, pos.coords.longitude);
       let message = '';
-      if(dist > 50) message = `❌ Too far! ${dist.toFixed(0)}m away`;
+      if(dist > 100) message = `❌ Too far! ${dist.toFixed(0)}m away`;
       else {
         const today = new Date().toISOString().split('T')[0];
         const time = new Date().toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit', hour12:false});
