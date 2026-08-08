@@ -4,7 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Html5Qrcode } from "html5-qrcode";
 import { collection, addDoc, getDocs, deleteDoc, doc, query, orderBy, updateDoc } from "firebase/firestore";
 
-const ADMIN = { id: 'Sandeep', password: 'Manager' };
+const ADMIN = { id: 'Sandeep', password: 'Admin@123' };
 
 function App() {
   const [role, setRole] = useState('home');
