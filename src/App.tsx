@@ -262,7 +262,7 @@ function App() {
         <div style={{flex:1, display:'flex', flexDirection:'column'}}>
           <div style={{background:'#FF6500', color:'white', padding:'20px', display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap'}}>
             <div style={{textAlign:'left'}}>
-              <h1 style={{margin:0, fontSize:36, fontWeight:'bold'}}>AcoProof</h1>
+              <h1 style={{margin:0, fontSize:28, fontWeight:'bold'}}>Sai savali Enterprise</h1>
               <p style={{margin:0, fontSize:14}}>Acoustic & Soundproofing</p>
               <p style={{margin:0, fontSize:14}}>Engineering</p>
             </div>
