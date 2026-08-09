@@ -87,11 +87,11 @@ function App() {
       const distance = getDistance(parseFloat(loc.lat), parseFloat(loc.lng), pos.coords.latitude, pos.coords.longitude);
       const mapUrl = `https://www.google.com/maps?q=${loc.lat},${loc.lng}&z=17`;
       window.open(mapUrl, '_blank');
-      setPopup(`📍 ${loc.name}\nAap yaha se ${distance.toFixed(0)}m door ho\n50m ke andar aake QR scan karein`);
+      setPopup(`📍 ${loc.name}\nYou are ${distance.toFixed(0)}m away from here\nPlease come within 50m to scan QR`);
     }, () => {
       const mapUrl = `https://www.google.com/maps?q=${loc.lat},${loc.lng}&z=17`;
       window.open(mapUrl, '_blank');
-      setPopup(`📍 ${loc.name}\nGPS ON karke distance check karein`);
+      setPopup(`📍 ${loc.name}\nPlease turn ON GPS to check distance`);
     });
   }
 
@@ -132,7 +132,7 @@ function App() {
     navigator.geolocation.getCurrentPosition(async (pos) => {
       const dist = getDistance(parseFloat(lat), parseFloat(lng), pos.coords.latitude, pos.coords.longitude);
       let message = '';
-      if(dist > 100) message = `❌ Too far! ${dist.toFixed(0)}m away`;
+      if(dist > 150) message = `❌ Too far! ${dist.toFixed(0)}m away`;
       else {
         const today = new Date().toISOString().split('T')[0];
         const time = new Date().toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit', hour12:false});
@@ -153,7 +153,7 @@ function App() {
           } else if(existing && existing.out){
             message = `⚠️ OUT already marked today`;
           } else {
-            message = `❌ Pehle IN mark karo`;
+            message = `❌ Please mark IN first`;
           }
         }
         loadAllData();
@@ -413,7 +413,7 @@ function App() {
               const hours = (outTime.getTime() - inTime.getTime()) / 1000 / 60 / 60;
               return hours >= 8;
             });
-            const salary = monthData.length * parseFloat(reportData.emp.pay || 0);
+            const salary = monthData.length * (parseFloat(reportData.emp.pay) || 0);
             return (
               <div>
                 <h4>{reportData.emp.name} - Report</h4>
